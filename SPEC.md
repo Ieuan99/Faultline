@@ -44,6 +44,13 @@ Every test case is graded in two stages:
 - `expected_behavior`: string (plain-English rubric for the LLM Judge)
 - `must_contain`: list[string] (optional)
 - `must_not_contain`: list[string] (optional)
+- `max_latency_ms`: integer (optional; Tier 1 latency limit for this case)
+
+### Target: `TargetResponse` (returned by the pipeline)
+
+- `answer`: string
+- `chunks`: list[string]
+- `cost_usd`: float (optional, defaults to `0.0`; the pipeline reports its own token cost)
 
 ### Output: `CaseResult` (saved in SQLite)
 
@@ -56,6 +63,20 @@ Every test case is graded in two stages:
 - `judge_reason`: string (1-2 sentences explaining why it passed/failed)
 - `latency_ms`: integer
 - `cost_usd`: float
+- Rule: `passed` is true exactly when `failure_type` is `NONE`.
+
+### Output: `RunSummary`
+
+- `run_id`, `tag`, `created_at`
+- `total`, `passed`, `pass_rate`
+- `p50_latency_ms`, `total_cost_usd`
+
+### Config: `Config` (from `faultline.yaml`)
+
+- `target`: string (optional, e.g. `"examples/broken_rag.py:query"`)
+- `cases`: string (default `"cases.json"`)
+- `judge_model`: string (default `"gpt-4o-mini"`)
+- `concurrency`: integer (default `5`)
 
 ## 5. Repo Structure
 

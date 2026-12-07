@@ -109,6 +109,7 @@ Cases live in a JSON file (`cases.json` by default; pass `--cases` to use anothe
 | `expected_behavior` | yes | Plain-English rubric for the LLM judge. |
 | `must_contain` | no | Strings that must appear in the answer. |
 | `must_not_contain` | no | Strings that must not appear in the answer. |
+| `max_latency_ms` | no | Fails the case if the pipeline takes longer than this. |
 
 ## How grading works
 
