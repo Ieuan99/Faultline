@@ -1,11 +1,33 @@
 """Pydantic schemas: Config, TestCase, TargetResponse, CaseResult, RunSummary."""
 
+import json
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from statistics import median
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    computed_field,
+    model_validator,
+)
+
+
+class Status(StrEnum):
+    PASS = "PASS"
+    FAIL = "FAIL"
+    ERROR = "ERROR"
+
+
+class FailureCategory(StrEnum):
+    NONE = "NONE"
+    RETRIEVAL_MISS = "RETRIEVAL_MISS"
+    HALLUCINATION = "HALLUCINATION"
+    FAILED_REFUSAL = "FAILED_REFUSAL"
 
 
 class FailureType(StrEnum):
@@ -43,6 +65,49 @@ class TestCase(BaseModel):
     max_latency_ms: int | None = Field(default=None, gt=0)
 
 
+class CasesFileError(ValueError):
+    """A cases file could not be loaded. The message lists every problem, one per line."""
+
+
+def load_cases(path: Path) -> list[TestCase]:
+    """Load and validate every case in a cases.json file."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise CasesFileError(
+            f"{path}: invalid JSON at line {e.lineno}, column {e.colno}: {e.msg}"
+        ) from e
+    if not isinstance(raw, list):
+        raise CasesFileError(f"{path}: expected a list of cases, got {type(raw).__name__}")
+
+    cases: list[TestCase] = []
+    problems: list[str] = []
+    first_seen: dict[str, int] = {}
+    for number, item in enumerate(raw, start=1):
+        case_id = item.get("id") if isinstance(item, dict) else None
+        label = f"case {number}"
+        if isinstance(case_id, str):
+            label += f" (id {case_id!r})"
+            if case_id in first_seen:
+                problems.append(
+                    f"{label}: duplicate id, already used by case {first_seen[case_id]}"
+                )
+            else:
+                first_seen[case_id] = number
+        try:
+            cases.append(TestCase.model_validate(item))
+        except ValidationError as e:
+            for err in e.errors():
+                field = ".".join(str(part) for part in err["loc"])
+                where = f"{label}: {field}" if field else label
+                problems.append(f"{where}: {err['msg']}")
+
+    if problems:
+        lines = "\n".join(f"  - {p}" for p in problems)
+        raise CasesFileError(f"{path} has {len(problems)} problem(s):\n{lines}")
+    return cases
+
+
 class TargetResponse(BaseModel):
     """What the target pipeline returns for one question."""
 
@@ -63,6 +128,8 @@ class CaseResult(BaseModel):
     judge_reason: str
     latency_ms: int = Field(ge=0)
     cost_usd: float = Field(ge=0)
+    status: Status
+    failure_category: FailureCategory
 
     @model_validator(mode="after")
     def _passed_matches_failure_type(self) -> Self:
